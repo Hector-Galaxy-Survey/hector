@@ -4,30 +4,50 @@ Analysis scripts for checking how well the secondary-standard flux
 calibration works, and when an SS should be skipped. All scripts only read
 reduced data; none modifies it.
 
-Interim findings (night 260904) are summarised below. The full write-up, with
-figures, is in the shared interim report.
+The task: count SS fitting failures and measure their impact against other
+dithers of the same field; define checks for SS stars that are fitted but
+calibrate poorly (low S/N, close to the bundle edge); measure their impact;
+then recommend skip criteria and implement them in the pipeline.
 
-## Findings so far (260904)
+Interim findings are summarised below. The full write-up, with figures, is in
+the shared interim report.
 
-- **No SS failures** on 260904: all 28 exposure/spectrograph pairs have
-  `SECCOR=True`, S/N 24–37, and every star is 2–5″ inside its bundle.
+## Findings so far
+
+- **Outright failures are rare; poor fits get through.** All 28
+  exposure/spectrograph pairs on 260904 and all 255 in run 241022_241105 have
+  `SECCOR=True`. In the v0_02 reduction the S/N < 2 skip in
+  `apply_secondary_tf` did not work (fixed in `68a410b`, August 2025), so
+  frame 01nov10021 (S/N 1.6) was corrected anyway. Each run has a few
+  implausible fits that passed (FWHM 0.2″, β 14–117, β at the 1.0 limit).
+- **Real edge stars are rare.** Across four v0_02 runs (240529_240616,
+  240827_240910, 240924_241008, 241022_241105; 987 pairs) no SS star is closer
+  than 1.73″ to its bundle edge, and none is inside 1.0″. The risk is
+  truncation in poor seeing: A3667_T067 dither 28sep10016 is 1.83″ inside but
+  at 3.0″ FWHM has `SSEDGEF` 0.61 and `SSOUTER` 0.25.
 - **The free Moffat β is the main source of SS flux error.** In the
   same-exposure AAOmega/Spector flux ratio, where transparency cancels, the
   pipeline extraction scatters by 6.6% (blue) and 8.7% (red) RMS between
   dithers. The error tracks the fitted β (Spearman ρ = +0.89), which swings
   between 1.5 and 6 on the 37-core SS bundles.
-- **Fixing β at the right value helps; a wrong value hurts.** A Moffat refit
-  with β = 2.5 (the night's median from free fits) gives 2.4% / 2.8%
-  (normalisation) and 1.3% / 1.7% (spectral shape). β = 3.5 or 5 is worse
-  than leaving β free, so a fixed β must be measured from the data.
+- **Fixing β at the right value helps; a wrong value hurts.** Re-running the
+  pipeline's own SS fit on A3716_T061 with β fixed at the night's median
+  (2.79) cuts the scatter from 5.5% / 8.5% to 3.8% / 4.0%; a simplified refit
+  had suggested about 2.5%. β = 3.5 or 5 is worse than leaving β free, so a
+  fixed β must be measured from the data.
 - **Provisional edge threshold (simulations):** skip the SS when
-  `SSEDGE` < 1.0″ for a 5% tolerance (< 1.25–1.75″ for 2%). `SSEDGE` in arcsec
-  is more stable than `SSEDGEF` (in FWHM units). No 260904 frame would be
-  skipped at 5%.
+  `SSEDGE` < 1.0″ for a 5% tolerance (< 1.25–1.75″ for 2%). Real stars never
+  come that close, so a truncation measure (`SSEDGEF` or `SSOUTER`) is the
+  better candidate to keep.
 
-Caveats: one night; a simplified single-band refit without the chromatic
-(DAR/CvD) model; simulated rather than real edge stars. The pipeline's own SS
-step has been re-run for one field (A3716_T061; see ss_rerun_extraction.py).
+Caveats: the β result and the dither-consistency analysis use one night (14
+exposures in 2 fields); the four-run checks use headers and stored PSF fits
+only, and the poor fits have not yet been tested against their field's other
+dithers. Edge thresholds come from simulated Moffat stars.
+
+Next: test S/N, fit-plausibility (FWHM, β) and truncation cuts against dither
+consistency on 241022_241105 and A3667_T067, then keep one or two; find runs
+with real SS failures for the failure-impact study.
 
 If β is fixed, the preferred value is the night's median β from the free
 fits, excluding failed fits and fits that hit a parameter limit or give an
@@ -74,6 +94,7 @@ python ss_census.py ~/hector/260904 --out-dir $QC
 | --- | --- | --- |
 | `ss_census.py` | reduced date dir(s) or manager root(s) | `ss_census_{frames,exposures,fields}.csv`: SS outcome per frame (`ok`, `fail_low_snr`, `fail_no_tf`, `ss_fit_crash`, `short_exp`, …), and fields with a mix of good and failed dithers |
 | `ss_metrics_existing.py` | `ss_census_frames.csv` | `ss_metrics_existing.csv`: the quality metrics for frames reduced before they existed, from the stored PSF fit |
+| `ss_edge_scan.py` | run dir(s) holding only blue-arm `fcal.fits` | `ss_edge_scan.csv`: edge metrics, S/N, FWHM and β per exposure/spectrograph, without the census (for quick checks of many runs) |
 | `ss_dither_consistency.py` | QC dir | `fig5`: per-dither `RESCALE` residuals, same-exposure spectrograph ratio, correlations |
 | `ss_refit.py` | QC dir | `ss_refit*.csv`, `fig6`: free vs fixed-β refits ranked by dither-to-dither consistency |
 | `ss_refit_chromatic.py` | QC dir | `fig8`: the same in 100 Å chunks (spectral shape) |
